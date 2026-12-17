@@ -1,0 +1,22 @@
+{
+  "name": "pi-hashline-lean",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Anchored edits with compact schemas and PiDeck plan and permission checks.",
+  "repository": "github:QUNIXNG/pi-hashline-lean",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "pi-hashline-edit-pro": "7.2.1"
+  }
+}
