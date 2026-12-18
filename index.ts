@@ -4,7 +4,25 @@ import { withAnchorSession } from './node_modules/pi-hashline-edit-pro/src/ancho
 import { resolveEditTarget } from './node_modules/pi-hashline-edit-pro/src/edit-common.ts';
 import { resolveInCwd } from './node_modules/pi-hashline-edit-pro/src/fs-write.ts';
 import { concise, viaCode, desktopState } from './common.ts';
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import { createEditToolDefinition, createWriteToolDefinition, type ExtensionAPI, type ToolDefinition } from '@earendil-works/pi-coding-agent';
+
+const pathAliases = ['file_path', 'filePath', 'filename', 'file', 'absolute_path'];
+
+function withPathAliases(tool: ToolDefinition): ToolDefinition {
+  return { ...tool, prepareArguments(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const args = { ...input } as Record<string, unknown>;
+    for (const key of pathAliases) {
+      if (!Object.hasOwn(args, key)) continue;
+      if (Object.hasOwn(args, 'path') && args.path !== args[key]) {
+        throw new Error('Conflicting file paths. Supply only path.');
+      }
+      args.path = args[key];
+      delete args[key];
+    }
+    return tool.prepareArguments ? tool.prepareArguments(args) : args;
+  } };
+}
 
 const descriptions = new Map(Object.entries({
   read: 'Read anchor│line rows or images. Offset: 1-based line or served anchor. Codemode: anchors:true for editable rows.',
@@ -42,10 +60,18 @@ export default async function hashlineLean(pi: ExtensionAPI) {
     const securityGate = await getSecurityGate();
     await securityGate({ ...pi, on(event, fn) { if (event === 'tool_call') check = fn; } });
   }
-  return upstream({ ...pi, registerTool(tool) {
-    const name = tool.name;
+  pi.on('session_start', (_event, ctx) => {
+    for (const { name, sourceInfo } of pi.getAllTools()) {
+      if (sourceInfo.source !== 'builtin' || (name !== 'write' && name !== 'edit')) continue;
+      const tool = name === 'write' ? createWriteToolDefinition(ctx.cwd) : createEditToolDefinition(ctx.cwd);
+      pi.registerTool({ ...withPathAliases(tool), defaultActive: false });
+    }
+  });
+  return upstream({ ...pi, registerTool(original) {
+    const name = original.name;
     const desc = descriptions.get(name);
-    // 模型禁用时上游会注册 Pi 自带的 read/grep，保持原样。
+    const tool = desc ? withPathAliases(original) : original;
+    // 上游切换到原生 read/grep 时也保留路径兼容。
     if (!desc || (['read','grep'].includes(name) && !tool.description.includes('anchor'))) return pi.registerTool(tool);
     const lean = { ...concise(tool, desc), promptGuidelines: name === 'replace' ? [
       'Use fresh bare 5-letter anchors (not line numbers). Post-edit +/space rows stay live, minus rows expire. Read again on stale anchors. Batch disjoint edits; same-file batch shares undo. Copy/move via Codemode when hidden.',
